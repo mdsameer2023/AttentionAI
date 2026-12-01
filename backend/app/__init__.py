@@ -1,4 +1,4 @@
-import os,time,json,base64,csv,io,threading
+import os,time,json,base64,csv,io,threading,math,unicodedata
 os.environ.setdefault('OPENCV_IO_MAX_IMAGE_PIXELS','1638400')
 from pathlib import Path
 from datetime import datetime,timezone
@@ -11,25 +11,43 @@ from .vision.attention_engine import AttentionEngine,DEFAULTS
 
 
 def safe_csv_cell(value):
-    if isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@')):
-        return "'" + value
+    if isinstance(value, str):
+        for character in value:
+            if character.isspace() or unicodedata.category(character) in ('Cc','Cf'):
+                continue
+            if character in '=+-@':
+                return "'" + value
+            break
     return value
 
 
 def create_app(test_config=None):
     app=Flask(__name__)
     app.config.update(MAX_CONTENT_LENGTH=300_000,DATABASE=os.getenv('DATABASE_PATH',str(Path(__file__).resolve().parents[1]/'data'/'attention.sqlite')))
+    app.config['TRUSTED_HOSTS'] = ['localhost','127.0.0.1','[::1]']
     app.config.update(test_config or {})
-    origins=os.getenv('ALLOWED_ORIGINS','http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173').split(',')
+    origins=[origin.strip() for origin in os.getenv('ALLOWED_ORIGINS','http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173').split(',') if origin.strip() and origin.strip()!='*']
     CORS(app,origins=origins)
-    socket=SocketIO(app,cors_allowed_origins=origins,async_mode='threading',max_http_buffer_size=300_000,async_handlers=False)
+    socket=SocketIO(app,cors_allowed_origins=origins or [None],async_mode='threading',max_http_buffer_size=300_000,async_handlers=False)
     store=Store(app.config['DATABASE']);clients={};lock=threading.RLock()
     app.store=store;app.socketio=socket
     from .monitoring import register_monitoring
     cleanup_monitoring=register_monitoring(socket,app)
     @app.before_request
     def origin_guard():
-        if request.path.startswith('/api/') and request.headers.get('Origin') not in [None,*origins]:return jsonify(error='Origin is not allowed'),403
+        if not request.path.startswith('/api/'):
+            return
+        if request.headers.get('Origin') not in [None,*origins]:
+            return jsonify(error='Origin is not allowed'),403
+        if request.method in ('POST','PUT','DELETE') and request.headers.get('Sec-Fetch-Site')=='cross-site':
+            return jsonify(error='Cross-site changes are not allowed'),403
+
+    @app.after_request
+    def api_headers(response):
+        if request.path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
     @app.errorhandler(Exception)
     def error(e):
         if isinstance(e,KeyError):return jsonify(error=str(e)),404
@@ -47,7 +65,7 @@ def create_app(test_config=None):
             if not isinstance(incoming,dict) or set(incoming)-(set(DEFAULTS)|{'retention_enabled'}):raise ValueError('Unknown settings')
             limits={'ear_threshold':(.1,.4),'drowsy_seconds':(.5,5),'distraction_seconds':(.5,15),'sensitivity':(.5,2),'cooldown':(5,120),'volume':(0,1),'fps':(1,15),'resolution':(320,1280),'retention_days':(1,365)}
             for k,v in incoming.items():
-                if k in limits and (isinstance(v,bool) or not isinstance(v,(int,float)) or not limits[k][0]<=v<=limits[k][1]):raise ValueError(f'Invalid {k}')
+                if k in limits and (isinstance(v,bool) or not isinstance(v,(int,float)) or not limits[k][0]<=v<=limits[k][1] or not math.isfinite(v)):raise ValueError(f'Invalid {k}')
                 if k in ('audio','mirror','retention_enabled') and not isinstance(v,bool):raise ValueError(f'Invalid {k}')
                 if k=='weights' and (not isinstance(v,list) or len(v)!=4 or any(type(x) not in (int,float) or not 0<=x<=1 for x in v) or sum(v)<=0):raise ValueError('Provide four nonnegative weights with positive sum')
             data.update(incoming);store.save_settings(data)
@@ -89,8 +107,11 @@ def create_app(test_config=None):
             value = request.args.get(key)
             if not value:
                 return None
-            date = datetime.fromisoformat(value.replace('Z','+00:00'))
-            return (date if date.tzinfo else date.replace(tzinfo=timezone.utc)).timestamp()
+            try:
+                date = datetime.fromisoformat(value.replace('Z','+00:00'))
+                return (date if date.tzinfo else date.replace(tzinfo=timezone.utc)).timestamp()
+            except (ValueError, OverflowError, OSError):
+                raise ValueError('Invalid date boundary') from None
         start, end = parse('start'), parse('end')
         if start is not None and end is not None and start >= end:
             raise ValueError('Start must be before end')

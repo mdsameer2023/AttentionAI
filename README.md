@@ -2,7 +2,7 @@
 
 AttentionAI is a local full-stack application for monitoring visible attention signals during study sessions. It analyzes webcam frames, estimates gaze and head pose, classifies attention states, plays optional browser audio alerts, and saves session summaries for review and CSV export.
 
-The current implementation covers **Phases 1–5**. The latest recorded Phase 5 verification passed **104 backend tests**, **50 frontend tests**, and the production build. Physical webcam and speaker acceptance for Phases 2–4 remains pending.
+The current implementation covers **Phases 1–6**, including centralized settings and privacy controls. Physical webcam and speaker acceptance for Phases 2–4 remains pending.
 
 ## Application URLs
 
@@ -71,9 +71,9 @@ Vite proxies REST and Socket.IO traffic to Flask on port 5000 by default. The fr
 
 | State | Where it lives |
 | --- | --- |
-| Camera, connection, calibration, recent results and timers | React state and refs, plus the active server-side tracker |
+| Selected camera, connection, calibration, recent results and timers | React state and refs, plus the active server-side tracker |
 | Live results and alert eligibility | Socket.IO events from the Python backend |
-| Theme, reduced motion, selected camera and live audio preferences | Browser localStorage |
+| Theme, reduced motion, overlay visibility, history saving and live audio preferences | Browser localStorage |
 | Application settings, saved sessions, and event intervals | Local SQLite |
 | History filters, dates, pagination and dialogs | React component state |
 
@@ -89,7 +89,7 @@ SQLite initializes at `backend/data/attention.sqlite`. It uses transactions, WAL
 
 Webcam frames and facial landmarks are processed in memory. Saved Phase 5 history includes durations, score and coverage when available, streaks, blink totals, and coarse state events. Unobserved intervals remain distinct from recorded `UNKNOWN`. Date filters use the browser's local calendar with UTC inclusive start and exclusive end boundaries on the API.
 
-**Settings** provides deletion of all history with confirmation and optional automatic retention. Individual completed or interrupted records can be deleted from History or Details. CSV exports leave missing scores blank and escape text that could execute as a spreadsheet formula. Developer diagnostics export selected status and timing fields. [Privacy](docs/PRIVACY.md) · [Backup, migration, and retention](PHASE5.md)
+**Settings** provides history export, deletion with confirmation, optional automatic retention, and a preference to disable saving new sessions. Individual completed or interrupted records can be deleted from History or Details. CSV exports leave missing scores blank and escape text that could execute as a spreadsheet formula. Developer diagnostics export selected status and timing fields. [Privacy](docs/PRIVACY.md) · [Backup, migration, and retention](PHASE5.md)
 
 ## REST API
 
@@ -155,7 +155,7 @@ On macOS or Linux, use `python3 -m venv .venv`, substitute `.venv/bin/python` fo
 | --- | --- | --- |
 | `DATABASE_PATH` | Environment of the Flask process | `backend/data/attention.sqlite` |
 | `ALLOWED_ORIGINS` | Environment of the Flask process | Comma-separated origins. Defaults to `http://127.0.0.1:5173`, `http://localhost:5173`, and `http://127.0.0.1:4173`. |
-| `VITE_API_URL` | Environment of Vite or `frontend/.env.local` | By default, Vite proxies requests. For direct access, set the Flask origin, such as `http://127.0.0.1:5000`, without the `/api` suffix. |
+| `VITE_API_URL` | Environment of Vite or `frontend/.env.local` | By default, Vite proxies requests. For direct access, set a loopback Flask origin, such as `http://127.0.0.1:5000`, without the `/api` suffix. |
 
 ## Checks and Build
 
@@ -227,6 +227,7 @@ AttentionAI/
 
 - [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Testing](docs/TESTING.md) · [Deployment notes](docs/DEPLOYMENT.md)
 - [Phase 2 camera and tracking](PHASE2.md) · [Phase 3 classifier](PHASE3.md) · [Phase 4 live metrics and alerts](PHASE4.md) · [Phase 5 persistence and analytics](PHASE5.md)
+- [Phase 6 settings, privacy and accessibility](PHASE6.md)
 - [Phase 4.1 score diagnostics](docs/PHASE4_SCORE_DEBUG_REPORT.md)
 - [MIT license](LICENSE)
 

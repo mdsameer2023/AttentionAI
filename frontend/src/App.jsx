@@ -1,3 +1,4 @@
+import {readCameraPreferences,readPreference,readTheme,writePreference} from "./browserPreferences";
 import { DateFilter, dateQuery } from "./DateFilter";
 import { downloadCsv } from "./api";
 import Trends from './Trends';
@@ -131,7 +132,7 @@ export function Badge({ state = "Unknown" }) {
 }
 export function Chart({ type = "line", data = [] }) {
   return (
-    <Suspense fallback={<div className="skeleton" />}>
+    <Suspense fallback={<div className="skeleton" role="status" aria-label="Loading" />}>
       <Charts type={type} data={data} />
     </Suspense>
   );
@@ -149,26 +150,41 @@ export function Heading({ eyebrow, title, text, children }) {
   );
 }
 export default function App() {
-  const [theme, setTheme] = useState(localStorage.getItem("theme") || "dark"),
+  const [theme, setTheme] = useState(readTheme),
     [settings, setSettings] = useState(fallback),
     [toast, setToast] = useState(""),
     [drawer, setDrawer] = useState(false),
     [health, setHealth] = useState(null);
+  const [cameraPreferences,setCameraPreferences]=useState(readCameraPreferences);
+  const [reduced,setReduced]=useState(()=>readPreference("reduced-motion")==="true");
+  const [settingsError,setSettingsError]=useState("");
   const location = useLocation();
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("theme", theme);
+    const preference = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const apply = () => {
+      document.documentElement.dataset.theme = theme === "system"
+        ? (preference?.matches ? "dark" : "light") : theme;
+    };
+    apply();
+    writePreference("theme",theme);
+    if (theme === "system") {
+      preference?.addEventListener?.("change",apply);
+      return ()=>preference?.removeEventListener?.("change",apply);
+    }
   }, [theme]);
   useEffect(() => {
+    if (readPreference("camera") !== null) writePreference("camera",null);
     api("/settings")
       .then(setSettings)
-      .catch(() => {});
+      .catch(e => setSettingsError(e.message));
     api("/health")
       .then(setHealth)
       .catch(() => setHealth({ status: "offline" }));
-    document.documentElement.dataset.motion =
-      localStorage.getItem("reduced-motion") || "false";
   }, []);
+  useEffect(()=>{
+    document.documentElement.dataset.motion=String(reduced);
+    writePreference("reduced-motion",String(reduced));
+  }, [reduced]);
   useEffect(() => {
     setDrawer(false);
     window.scrollTo(0, 0);
@@ -178,6 +194,16 @@ export default function App() {
     const timer = setTimeout(() => setToast(""), 6500);
     return () => clearTimeout(timer);
   }, [toast]);
+  useEffect(()=>{
+    if(!drawer)return;
+    const close=event=>{
+      if(event.key!=="Escape")return;
+      setDrawer(false);
+      document.querySelector(".topbar .menu")?.focus();
+    };
+    document.addEventListener("keydown",close);
+    return ()=>document.removeEventListener("keydown",close);
+  },[drawer]);
   const toggle = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
   const themeButton = (
     <button
@@ -187,13 +213,20 @@ export default function App() {
       {theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}
     </button>
   );
-  const common = { settings, setSettings, notify: setToast, theme, toggle };
+  function updateCameraPreferences(patch) {
+    setCameraPreferences(previous=>({...previous,...patch}));
+    if ("overlay" in patch) writePreference("attentionai.overlay",String(patch.overlay));
+    if ("saveHistory" in patch) writePreference("attentionai.saveHistory",String(patch.saveHistory));
+  }
+  const common = {settings:{...settings,...cameraPreferences},setSettings,notify:setToast,theme,setTheme,
+    reduced,setReduced,updateCameraPreferences,settingsError,clearSettingsError:()=>setSettingsError("")};
   return (
     <>
       {location.pathname === "/" ? (
         <Landing themeButton={themeButton} />
       ) : (
         <div className="app-shell">
+          <a className="skip-link" href="#workspace-content">Skip to content</a>
           {drawer && (
             <button
               className="scrim"
@@ -204,7 +237,7 @@ export default function App() {
           <aside className={`sidebar ${drawer ? "open" : ""}`}>
             <Brand />
             <div className="workspace-label">PERSONAL WORKSPACE</div>
-            <nav>
+            <nav id="workspace-navigation" aria-label="Workspace navigation">
               {nav.map(([path, label, Icon], i) => (
                 <NavLink
                   key={path}
@@ -241,7 +274,7 @@ export default function App() {
               <div className="breadcrumbs">
                 <button
                   className="icon-button menu"
-                  aria-label="Open navigation"
+                  aria-label="Open navigation" aria-expanded={drawer} aria-controls="workspace-navigation"
                   onClick={() => setDrawer(true)}>
                   <Menu size={20} />
                 </button>
@@ -267,13 +300,13 @@ export default function App() {
                 <span className="avatar small-avatar">Y</span>
               </div>
             </header>
-            <main className="main">
+            <main id="workspace-content" tabIndex={-1} className="main">
               <Routes>
                 <Route
                   path="/dashboard"
                   element={<Overview notify={setToast} />}
                 />
-                <Route path="/monitor" element={<Suspense fallback={<div className="skeleton" />}><Monitor {...common} /></Suspense>} />
+                <Route path="/monitor" element={<Suspense fallback={<div className="skeleton" role="status" aria-label="Loading" />}><Monitor {...common} /></Suspense>} />
                 <Route
                   path="/analytics"
                   element={<Overview analytics notify={setToast} />}
@@ -292,7 +325,7 @@ export default function App() {
                 />
                 <Route
                   path="/settings"
-                  element={<SettingsPage {...common} />}
+                  element={<SettingsPage {...common} settings={settings} cameraPreferences={cameraPreferences} />}
                 />
                 <Route path="/about" element={<About />} />
                 <Route

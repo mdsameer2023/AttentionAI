@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {io} from 'socket.io-client';
 import {BASE} from './api';
+import {readCameraPreferences,resolutionFor} from './browserPreferences';
 
 export const cameraError=e=>({NotAllowedError:'Camera permission was denied. Allow camera access in the browser site settings.',NotFoundError:'No camera was found. Connect a webcam and try again.',NotReadableError:'Your camera is busy. Close other apps using it and try again.',OverconstrainedError:'This camera is unavailable. Choose another camera or Default camera.',AbortError:'Camera startup was interrupted. Try again.'}[e.name]||e.message||'Unable to start camera.');
 export const previewDirection=(direction,mirror)=>mirror?({LEFT:'RIGHT',RIGHT:'LEFT'}[direction]||direction):direction;
@@ -17,9 +18,12 @@ function withoutFreshAttention(result) {
 
 export function useMonitoring(settings,notify){
  const video=useRef(null),canvas=useRef(null),stream=useRef(null),socket=useRef(null),timer=useRef(null),calTimer=useRef(null),attentionTimer=useRef(null),alive=useRef(false),generation=useRef(0),pendingRef=useRef(false),settingsRef=useRef(settings),notifyRef=useRef(notify),optionsRef=useRef(OPTIONS),started=useRef(0),timing=useRef(null),lastError=useRef(null),calibrationStarted=useRef(null),calibrationDuration=useRef(null),detectionStarted=useRef(null),removeVisibility=useRef(null);
- const [camera,setCamera]=useState(false),[status,setStatus]=useState('idle'),[result,setResult]=useState(null),[error,setError]=useState(''),[devices,setDevices]=useState([]),[device,setDevice]=useState(()=>localStorage.getItem('camera')||''),[pending,setPending]=useState(false),[overlay,setOverlay]=useState(true),[mirror,setMirror]=useState(settings.mirror??true),[aspect,setAspect]=useState(4/3),[elapsed,setElapsed]=useState(0),[events,setEvents]=useState([]),[options,setOptions]=useState({...OPTIONS,ear_threshold:settings.ear_threshold??.21});
+ const [camera,setCamera]=useState(false),[status,setStatus]=useState('idle'),[result,setResult]=useState(null),[error,setError]=useState(''),[devices,setDevices]=useState([]),[device,setDevice]=useState(''),[pending,setPending]=useState(false),[overlay,setOverlay]=useState(settings.overlay??true),[mirror,setMirror]=useState(settings.mirror??true),[aspect,setAspect]=useState(4/3),[elapsed,setElapsed]=useState(0),[events,setEvents]=useState([]),[options,setOptions]=useState({...OPTIONS,ear_threshold:settings.ear_threshold??.21});
  const [savedSessionId,setSavedSessionId]=useState(null);
  const [sessionElapsed,setSessionElapsed]=useState(0),[sessionStartedAt,setSessionStartedAt]=useState(null);
+ useEffect(()=>{setOverlay(settings.overlay??true)},[settings.overlay]);
+ useEffect(()=>{setMirror(settings.mirror??true)},[settings.mirror]);
+ useEffect(()=>{setOptions(previous=>({...previous,ear_threshold:settings.ear_threshold??.21}))},[settings.ear_threshold]);
  settingsRef.current=settings;notifyRef.current=notify;optionsRef.current=options;
  const report=message=>{if(alive.current){lastError.current=message;setError(message);notifyRef.current(message)}};
  const clearOverlay=()=>{const c=canvas.current;c?.getContext('2d')?.clearRect(0,0,c.width,c.height)};
@@ -86,7 +90,7 @@ export function useMonitoring(settings,notify){
      });};reader.readAsDataURL(blob);
    },'image/jpeg',.65);
   }
-  let saveSession=true;
+  let saveSession=settingsRef.current.saveHistory ?? readCameraPreferences().saveHistory;
   function initialize(){if(!current()||booting)return;const bootEpoch=++epoch;booting=true;setStatus('loading');
    const options={...optionsRef.current,save_session:saveSession};
    saveSession=false;
@@ -123,9 +127,19 @@ export function useMonitoring(settings,notify){
  async function startCamera(selected=device){
   if(pendingRef.current)return;release();const token=generation.current;pendingRef.current=true;setPending(true);setError('');setResult(null);setEvents([]);setStatus('connecting');
   try{
+   if(!['localhost','127.0.0.1','[::1]'].includes(new URL(BASE||window.location.origin,window.location.origin).hostname))throw new Error('Camera processing requires a local backend. Check the API URL.');
    if(window.isSecureContext===false)throw new Error('Camera access requires HTTPS or localhost.');
    if(!navigator.mediaDevices?.getUserMedia)throw new Error('This browser does not support camera access. Use a current Chrome, Edge or Firefox on localhost/HTTPS.');
-   const s=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:settingsRef.current.resolution||640},...(selected?{deviceId:{exact:selected}}:{})},audio:false});
+   const width={ideal:resolutionFor(settingsRef.current.resolution)};
+   let s;
+   try {
+    s=await navigator.mediaDevices.getUserMedia({video:{width,...(selected?{deviceId:{exact:selected}}:{})},audio:false});
+   } catch (error) {
+    if(!selected||!['OverconstrainedError','NotFoundError'].includes(error.name)||token!==generation.current)throw error;
+    setDevice('');
+    s=await navigator.mediaDevices.getUserMedia({video:{width},audio:false});
+    if(alive.current&&token===generation.current)notifyRef.current('Selected camera unavailable. Using the default camera.');
+   }
    if(!alive.current||token!==generation.current){s.getTracks().forEach(t=>t.stop());return}
    stream.current=s;video.current.srcObject=s;await video.current.play();
    if(!alive.current||token!==generation.current){s.getTracks().forEach(t=>t.stop());return}
@@ -135,7 +149,7 @@ export function useMonitoring(settings,notify){
   }catch(e){if(alive.current&&token===generation.current){release();setCamera(false);setStatus('error');report(cameraError(e))}}
   finally{if(alive.current){pendingRef.current=false;setPending(false)}}
  }
- async function switchCamera(id){setDevice(id);localStorage.setItem('camera',id);if(camera)await startCamera(id)}
+ async function switchCamera(id){setDevice(id);if(camera)await startCamera(id)}
  function cancelCalibration(timedOut=false){
   clearTimeout(calTimer.current);if(calibrationStarted.current!==null){calibrationDuration.current=Math.round(performance.now()-calibrationStarted.current);calibrationStarted.current=null}const sock=socket.current,token=generation.current;if(!sock?.connected)return;
   const local={status:timedOut?'failed':'cancelled',progress:0,message:timedOut?'Calibration timed out: insufficient arriving frames. Retry detection.':'Calibration cancelled. You can retry.'};
@@ -155,5 +169,5 @@ export function useMonitoring(settings,notify){
   });
  }
 
- return {video,canvas,timing,lastError,calibrationDuration,backendConnected:socket.current?.connected===true,camera,status,result,error,devices,device,pending,overlay,setOverlay,mirror,setMirror,aspect,elapsed,sessionElapsed,sessionStartedAt,savedSessionId,events,options,setOptions,startCamera:()=>startCamera(),stopCamera,switchCamera,retry:connectDetection,calibrate,cancelCalibration};
+ return {video,canvas,timing,lastError,calibrationDuration,backendConnected:socket.current?.connected===true,camera,status,result,error,devices,device,pending,overlay,setOverlay,mirror,setMirror,aspect,saveHistory:settings.saveHistory??true,elapsed,sessionElapsed,sessionStartedAt,savedSessionId,events,options,setOptions,startCamera:()=>startCamera(),stopCamera,switchCamera,retry:connectDetection,calibrate,cancelCalibration};
 }

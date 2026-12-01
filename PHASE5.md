@@ -28,6 +28,26 @@ Modern session rows store metrics and state events with reason codes and evidenc
 
 Added `frontend/src/DateFilter.jsx`, `backend/tests/test_phase5.py`, `frontend/src/Phase5.test.jsx`, and this report. Updated `README.md`, `backend/app/store.py`, `backend/app/monitoring.py`, `backend/app/__init__.py`, `frontend/src/useMonitoring.js`, `frontend/src/Monitor.jsx`, `frontend/src/App.jsx`, `frontend/src/Pages.jsx`, `frontend/src/Trends.jsx`, and `frontend/src/api.js`.
 
+## Phase 5 implementation checklist
+
+**Completed 15/15.** This checklist uses the recorded Phase 5 regression results and Chrome checks with an isolated SQLite database and synthetic camera.
+
+- [x] Existing session and database architecture audited
+- [x] SQLite database and safe migrations implemented
+- [x] Monitoring session creation and finalization verified
+- [x] Session summaries and state events persisted
+- [x] Session History page connected to saved data
+- [x] Session Detail page includes the event timeline
+- [x] Analytics charts use saved session data
+- [x] Date filtering and pagination verified
+- [x] CSV downloads and formula injection protection tested
+- [x] Individual deletion and privacy controls verified
+- [x] Responsive pages verified at five widths
+- [x] Backend suite passed (104/104)
+- [x] Frontend suite passed (50/50)
+- [x] Production build passed
+- [x] PHASE5.md created with final report
+
 ## Verification
 
 - Backend 104/104 passed. The suite exercised additive migration, restart recovery, session isolation, idempotent finalization, retention, pagination, UTC boundaries, NULL scores, and CSV formula protection.

@@ -1,3 +1,4 @@
+import AlertControls from "./AlertControls";
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -115,7 +116,7 @@ export function Sessions({ notify, reports = false }) {
             </button>
           </div>
         ) : rows === null ? (
-          <div className="skeleton" />
+          <div className="skeleton" role="status" aria-label="Loading session data" />
         ) : rows.length ? (
           <>
             <SessionTable rows={rows} onDelete={setDeleting} notify={notify} />
@@ -181,7 +182,7 @@ export function Details({ notify }) {
     return ()=>{current=false};
   }, [id,revision]);
   if (error) return <div className="notice" role="alert">{error} <button onClick={()=>reload(value=>value+1)}>Retry</button></div>;
-  if (!s) return <div className="skeleton" />;
+  if (!s) return <div className="skeleton" role="status" aria-label="Loading session data" />;
   return (
     <>
       <Heading
@@ -286,13 +287,25 @@ export function Details({ notify }) {
   );
 }
 function Confirm({ title, text, cancel, confirm }) {
+  const [pending,setPending]=useState(false);
+  const [failure,setFailure]=useState("");
+  const dialog=React.useRef(null);
+  const cancelButton=React.useRef(null);
+  const opener=React.useRef(document.activeElement);
+  const dismiss=React.useRef(cancel);
+  dismiss.current=cancel;
+  useEffect(()=>{
+    cancelButton.current?.focus();
+    return ()=>{if(opener.current?.isConnected)opener.current.focus()};
+  },[]);
   useEffect(() => {
     const key = (e) => {
-      if (e.key === "Escape") cancel();
+      if (e.key === "Escape" && !pending) dismiss.current();
       if (e.key === "Tab") {
-        const els = [...document.querySelectorAll("[role=dialog] button")];
+        const els = [...dialog.current.querySelectorAll("button:not(:disabled)")];
         const first = els[0],
           last = els.at(-1);
+        if (!first) {e.preventDefault();return}
         if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
           last.focus();
@@ -304,11 +317,12 @@ function Confirm({ title, text, cancel, confirm }) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [cancel]);
+  }, [pending]);
   return (
     <div className="modal-backdrop">
       <div
         className="modal card"
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label={title}>
@@ -317,11 +331,18 @@ function Confirm({ title, text, cancel, confirm }) {
         </span>
         <h2>{title}</h2>
         <p>{text}</p>
+        {failure && <p role="alert">{failure}</p>}
         <div className="row">
-          <button autoFocus className="button secondary" onClick={cancel}>
+          <button ref={cancelButton} disabled={pending} className="button secondary" onClick={cancel}>
             Cancel
           </button>
-          <button className="button danger-button" onClick={confirm}>
+          <button className="button danger-button" disabled={pending} onClick={async()=>{
+            setPending(true);
+            setFailure("");
+            try{await confirm()}
+            catch(error){setFailure(error.message)}
+            finally{setPending(false)}
+          }}>
             Delete permanently
           </button>
         </div>
@@ -329,86 +350,109 @@ function Confirm({ title, text, cancel, confirm }) {
     </div>
   );
 }
-export function SettingsPage({ settings, setSettings, notify, theme, toggle }) {
-  const [draft, setDraft] = useState(settings),
-    [busy, setBusy] = useState(false),
-    [confirm, setConfirm] = useState(false),
-    [reduced, setReduced] = useState(
-      localStorage.getItem("reduced-motion") === "true",
-    );
-  useEffect(() => setDraft(settings), [settings]);
-  const field = (k, label, min, max, step = 1) => (
-    <label className="setting-row">
-      <span>
-        {label}
-        <small>{k.replaceAll("_", " ")}</small>
-      </span>
+export function SettingsPage({settings,setSettings,notify,theme,setTheme,reduced,setReduced,
+  cameraPreferences,updateCameraPreferences,settingsError,clearSettingsError}) {
+  const [draft,setDraft]=useState(settings);
+  const [busy,setBusy]=useState(false);
+  const [confirm,setConfirm]=useState(false);
+  const [error,setError]=useState("");
+  useEffect(()=>setDraft(settings),[settings]);
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      setSettings(await api("/settings","PUT",draft));
+      clearSettingsError();
+      notify("Preferences saved.");
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const field=(key,label,min,max,step=1)=>(
+    <label className="setting-row"><span>{label}</span>
       <div className="range">
-        <input
-          aria-label={label}
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={draft[k]}
-          onChange={(e) => setDraft({ ...draft, [k]: Number(e.target.value) })}
-        />
-        <output>{draft[k]}</output>
+        <input aria-label={label} type="range" min={min} max={max} step={step}
+          value={draft[key] ?? min} onChange={event=>setDraft({...draft,[key]:Number(event.target.value)})}/>
+        <output>{draft[key] ?? min}</output>
       </div>
     </label>
   );
-  const check = (k, label) => (
-    <label className="setting-row">
-      <span>{label}</span>
-      <input
-        type="checkbox"
-        checked={Boolean(draft[k])}
-        onChange={(e) => setDraft({ ...draft, [k]: e.target.checked })}
-      />
+  const check=(key,label)=>(
+    <label className="setting-row"><span>{label}</span>
+      <input type="checkbox" checked={Boolean(draft[key])}
+        onChange={event=>setDraft({...draft,[key]:event.target.checked})}/>
     </label>
   );
-  return (
-    <>
-      <Heading
-        eyebrow="MAKE IT YOURS"
-        title="Settings"
-        text="Fine-tune your study space, from detection to distractions.">
-        <button
-          className="button"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              setSettings(await api("/settings", "PUT", draft));
-              notify("Your preferences have been saved.");
-            } catch (e) {
-              notify(e.message);
-            } finally {
-              setBusy(false);
-            }
-          }}>
-          <Check size={16} /> {busy ? "Saving…" : "Save preferences"}
-        </button>
-      </Heading>
-      <div className="settings-grid">
-        <section className="card settings-card">
-          <h2>
-            <Camera size={20} /> Camera & processing
-          </h2>
-          {field("resolution", "Capture resolution (width)", 320, 1280, 160)}
-          {field("fps", "Processing frames per second", 1, 15)}
-          {check("mirror", "Mirror camera preview")}
-          <p className="helper">
-            Select your camera in Live Monitoring before enabling it. Resolution
-            changes apply on the next camera start.
-          </p>
-        </section>
-        <section className="card settings-card">
-          <h2>
-            <ScanFace size={20} /> Detection
-          </h2>
+
+  return <>
+    <Heading eyebrow="MAKE IT YOURS" title="Settings" text="Manage your camera, alerts, appearance, and saved sessions.">
+      <button className="button" disabled={busy} onClick={save}>
+        <Check size={16}/> {busy?"Saving…":"Save preferences"}
+      </button>
+    </Heading>
+    {settingsError && <p className="notice" role="alert">Saved settings could not be loaded. Try reloading once the local backend is available.</p>}
+    {error && <p className="notice" role="alert">{error}</p>}
+    <div className="settings-grid">
+      <section className="card settings-card">
+        <h2><Sun size={20}/> Appearance</h2>
+        <label className="setting-row"><span>Color theme</span>
+          <select value={theme} onChange={e=>setTheme(e.target.value)}>
+            <option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option>
+          </select>
+        </label>
+        <label className="setting-row"><span>Reduce motion</span>
+          <input type="checkbox" checked={reduced} onChange={e=>setReduced(e.target.checked)}/>
+        </label>
+        <button className="button secondary small" onClick={()=>{setTheme("dark");setReduced(false)}}>Restore appearance defaults</button>
+      </section>
+      <section className="card settings-card">
+        <h2><Camera size={20}/> Camera & monitoring</h2>
+        {field("resolution","Capture resolution (width)",320,1280,160)}
+        {field("fps","Processing frames per second",1,15)}
+        {check("mirror","Mirror camera preview")}
+        <label className="setting-row"><span>Show landmark overlay by default</span>
+          <input type="checkbox" checked={cameraPreferences.overlay}
+            onChange={e=>updateCameraPreferences({overlay:e.target.checked})}/>
+        </label>
+        {field("ear_threshold","Eye closure threshold",.1,.4,.01)}
+        <p className="helper">Select a camera in Live Monitoring. The choice lasts while that page is open. Resolution applies on the next camera start. Calibrate with one face visible and both eyes naturally open.</p>
+        <div className="filters">
+          <Link className="text-link" to="/monitor">Camera selection and calibration <ArrowRight size={15}/></Link>
+          <button className="button secondary small" onClick={()=>{
+            setDraft({...draft,resolution:640,fps:10,mirror:true,ear_threshold:.21});
+            updateCameraPreferences({overlay:true});
+          }}>Restore camera defaults</button>
+        </div>
+      </section>
+      <AlertControls active={false} />
+      <section className="card settings-card">
+        <h2><ShieldCheck size={20}/> Privacy & data</h2>
+        <p>Camera access starts after you enable it and grant permission. The local Flask backend processes frames temporarily. Saved history contains session summaries and coarse attention events. Audio is generated in the browser.</p>
+        <label className="setting-row"><span>Save new monitoring sessions on this browser</span>
+          <input type="checkbox" checked={cameraPreferences.saveHistory}
+            onChange={e=>updateCameraPreferences({saveHistory:e.target.checked})}/>
+        </label>
+        {check("retention_enabled","Automatically delete old sessions")}
+        {draft.retention_enabled && field("retention_days","Session retention (days)",1,365)}
+        <p className="helper">With retention enabled, saving preferences or starting a saved session removes eligible older records. Change camera permission in the browser's site settings.</p>
+        <div className="filters">
+          <button className="button secondary small" onClick={()=>downloadCsv("/export/sessions.csv","attention-sessions.csv").catch(e=>setError(e.message))}>
+            <Download size={16}/> Download history
+          </button>
+          <Link className="text-link" to="/sessions">Manage individual sessions <ArrowRight size={15}/></Link>
+          <button className="button secondary danger" onClick={()=>setConfirm(true)}>
+            <Trash2 size={16}/> Delete all session data
+          </button>
+        </div>
+      </section>
+      <details className="card settings-card">
+        <summary>Legacy client preferences</summary>
+        <p className="helper">These settings apply to legacy clients using the original monitoring protocol.</p>
           {field("sensitivity", "Sensitivity", 0.5, 2, 0.1)}
-          {field("ear_threshold", "Eye closure threshold", 0.1, 0.4, 0.01)}
           {field(
             "distraction_seconds",
             "Distraction delay (seconds)",
@@ -417,14 +461,6 @@ export function SettingsPage({ settings, setSettings, notify, theme, toggle }) {
             0.5,
           )}
           {field("drowsy_seconds", "Drowsiness delay (seconds)", 0.5, 5, 0.1)}
-          <Link className="text-link" to="/monitor">
-            Calibrate with your camera <ArrowRight size={15} />
-          </Link>
-        </section>
-        <section className="card settings-card">
-          <h2>
-            <Volume2 size={20} /> Saved settings for spoken alerts
-          </h2>
           {check("audio", "Enable spoken alerts")}
           {field("volume", "Alert volume", 0, 1, 0.1)}
           {field("cooldown", "Alert cooldown (seconds)", 5, 120, 5)}
@@ -443,39 +479,6 @@ export function SettingsPage({ settings, setSettings, notify, theme, toggle }) {
             }}>
             Test alert
           </button>
-          <Link className="text-link" to="/monitor">Manage live audio alerts <ArrowRight size={15} /></Link>
-        </section>
-        <section className="card settings-card">
-          <h2>
-            <Sun size={20} /> Appearance
-          </h2>
-          <div className="setting-row">
-            <span>
-              Color theme<small>Currently {theme}</small>
-            </span>
-            <button className="button secondary small" onClick={toggle}>
-              Switch theme
-            </button>
-          </div>
-          <label className="setting-row">
-            <span>Reduce motion</span>
-            <input
-              type="checkbox"
-              checked={reduced}
-              onChange={(e) => {
-                setReduced(e.target.checked);
-                localStorage.setItem("reduced-motion", e.target.checked);
-                document.documentElement.dataset.motion = String(
-                  e.target.checked,
-                );
-              }}
-            />
-          </label>
-        </section>
-        <section className="card settings-card">
-          <h2>
-            <Target size={20} /> Score weights
-          </h2>
           {[
             "Gaze alignment",
             "Head alignment",
@@ -502,52 +505,20 @@ export function SettingsPage({ settings, setSettings, notify, theme, toggle }) {
               />
             </label>
           ))}
-          <p className="helper">
-            Weights are normalized to their sum. Unknown periods never receive a
-            score.
-          </p>
-        </section>
-        <section className="card settings-card">
-          <h2>
-            <ShieldCheck size={20} /> Privacy & data
-          </h2>
-          <p>
-            Frames are sent only to the configured backend. In the default
-            setup, it runs on your own machine. Images are discarded after
-            inference.
-          </p>
-          {check("retention_enabled", "Automatically delete old sessions")}
-          {field("retention_days", "Session retention (days)", 1, 365)}
-          <p>Saved history includes summaries and coarse attention events. Webcam images and video are processed temporarily.</p>
-          <p className="helper">
-            Saving preferences removes completed sessions older than this limit.
-            You can revoke camera access in your browser’s site permissions.
-          </p>
-          <button
-            className="button secondary danger"
-            onClick={() => setConfirm(true)}>
-            <Trash2 size={16} /> Delete all session data
-          </button>
-        </section>
-      </div>
-      {confirm && (
-        <Confirm
-          title="Delete all session data?"
-          text="All saved sessions and measurements will be permanently removed. End any active session first."
-          cancel={() => setConfirm(false)}
-          confirm={async () => {
-            try {
-              await api("/sessions", "DELETE");
-              setConfirm(false);
-              notify("All session data deleted.");
-            } catch (e) {
-              notify(e.message);
-            }
-          }}
-        />
-      )}
-    </>
-  );
+      </details>
+    </div>
+    {confirm && <Confirm title="Delete all session data?"
+      text="This permanently removes all saved sessions and events. Stop active sessions before deleting."
+      cancel={()=>setConfirm(false)}
+      confirm={async()=>{
+        const active=await api("/sessions?status=running&limit=1");
+          const paused=await api("/sessions?status=paused&limit=1");
+          if(active.items.length||paused.items.length)throw new Error("End active and paused sessions before deleting history.");
+          await api("/sessions","DELETE");
+          setConfirm(false);
+          notify("All session data deleted.");
+      }}/>}
+  </>;
 }
 export function About() {
   return (

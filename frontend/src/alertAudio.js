@@ -1,3 +1,5 @@
+import {readPreference,writePreference} from './browserPreferences';
+
 export const alertDefaults = {
   muted: false, volume: 0.25, distraction: true, drowsiness: true, cooldown: 20, delay: 0,
 };
@@ -17,13 +19,12 @@ export function validateAlertPreferences(value) {
 }
 
 export function readAlertPreferences() {
-  try { return validateAlertPreferences(JSON.parse(localStorage.getItem(preferenceKey))); }
+  try { return validateAlertPreferences(JSON.parse(readPreference(preferenceKey))); }
   catch { return alertDefaults; }
 }
 
 export function saveAlertPreferences(preferences) {
-  try { localStorage.setItem(preferenceKey, JSON.stringify(preferences)); }
-  catch { /* Preferences remain usable for this page. */ }
+  writePreference(preferenceKey, JSON.stringify(validateAlertPreferences(preferences)));
 }
 
 export function alertKind(result, preferences) {

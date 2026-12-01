@@ -2107,3 +2107,24 @@ td b {
 @media (prefers-reduced-motion: reduce) {
   .phase4-gauge-fill { transition: none; }
 }
+
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  inset: 12px auto auto 12px;
+  transform: translateY(-180%);
+  background: var(--card);
+  color: var(--text);
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.skip-link:focus { transform: translateY(0); }
+summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.settings-grid > * { min-width: 0; }
+.settings-grid .filters { flex-wrap: wrap; }
+.settings-grid .setting-row > select { max-width: 100%; }
+@media (max-width: 520px) {
+  .settings-grid .button, .modal .button { min-height: 44px; }
+  .modal .row { flex-wrap: wrap; }
+}

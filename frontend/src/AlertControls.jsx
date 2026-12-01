@@ -94,7 +94,7 @@ export default function AlertControls({active,result}) {
 
   return <section className="card phase4-alerts" aria-labelledby="monitor-alerts">
     <div className="card-heading"><div><h2 id="monitor-alerts">Smart audio alerts</h2>
-      <p>{!enabled ? 'Audio disabled' : preferences.muted || !preferences.volume ? 'Audio muted' : 'Audio enabled'}</p></div>
+      <p>{!enabled ? 'Audio disabled' : preferences.muted || !preferences.volume ? 'Audio muted' : 'Audio enabled for this page'}</p></div>
       <button type="button" className="button secondary small" onClick={()=>update({muted:!preferences.muted})}
         aria-pressed={preferences.muted} aria-label="Mute audio alerts">
         {preferences.muted ? <VolumeX size={16}/> : <Volume2 size={16}/>}
