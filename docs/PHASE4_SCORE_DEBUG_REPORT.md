@@ -1,0 +1,11 @@
+# Phase 4.1 score diagnostics
+
+The developer reported that the live estimated score showed Insufficient data. Physical session diagnostics were not provided, so the specific root cause remains unconfirmed. The React gauge reads estimated_attention_score only when score_available is true and the value is finite. The tracker derives values from calibrated visual observations and the Phase 3 classifier. UNKNOWN cannot contribute. Two seconds of valid integrated evidence, 60% coverage, and a valid current observation are required.
+
+The backend now reports score_unavailable_reason using SCORE_READY, STALE_FRAME, SIGNAL_GAP, NO_FACE, MULTIPLE_FACES, CALIBRATION_REQUIRED, UNKNOWN_CLASSIFICATION, INVALID_OBSERVATION, INSUFFICIENT_VALID_DURATION, or LOW_EVIDENCE_COVERAGE. The diagnostics export includes the allowlisted reason and score last-updated timestamp. The UI provides corresponding guidance. No score thresholds or formula changed. Frontend stale cleanup reports SIGNAL_GAP. Capture-age rejection reports STALE_FRAME independently from a capture gap.
+
+Prior and current tests cover 3, 3.6, 5, 7.7, 10, 15, and 30 FPS in controlled fixtures, plus calibration, coverage, stale data, session restart, and Socket.IO compatibility. Added reason and UI/export regression tests. Full backend 99/99, frontend 48/48, build PASS. Synthetic results do not establish the physical webcam result.
+
+Modified backend/app/vision/attention.py, backend/app/vision/tracking.py, backend/tests/test_phase4.py, frontend/src/useMonitoring.js, frontend/src/Diagnostics.jsx, frontend/src/LiveMetrics.jsx, frontend/src/Phase4.test.jsx, PHASE4.md, and this report.
+
+Restart Flask to load backend changes and hard-refresh Chrome. Calibrate with one face, eyes open, neutral gaze and head, then hold for 10–15 seconds. Export one sanitized Developer diagnostics JSON and record the score and stability. The export includes live_score.reason, value, available, evidence_duration_ms, coverage, last_updated_ms, inference_fps, calibration, eyes, gaze, head, and attention. A single snapshot cannot establish a series of frame gaps. Physical webcam score and Phase 3 acceptance remain pending. Phase 5 development may proceed independently of final hardware acceptance.

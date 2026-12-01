@@ -1,0 +1,40 @@
+# Python environments, caches, and coverage
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Frontend dependencies, builds, and coverage
+node_modules/
+dist/
+dist-ssr/
+.vite/
+coverage/
+
+# Local environment configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+.envrc
+*.local
+
+# Local session databases and SQLite sidecar files
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+
+# Downloaded MediaPipe model
+/backend/models/*.task
+
+# Logs and machine-specific files
+*.log
+.DS_Store
+Thumbs.db
